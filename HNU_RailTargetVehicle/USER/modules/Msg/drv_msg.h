@@ -5,88 +5,89 @@
 * Change Logs:
 * Date            Author          Notes
 * 2023-09-06      ChuShicheng     first version
+* 2026-10-11      halo            å» printfã€payload æ¸…é›¶ã€æ³¨å†Œä¸´ç•ŒåŒº, GBK è½¬ UTF-8
 */
 
-#ifndef CTRBOARD_H7_ALL_DRV_MSG_H
-#define CTRBOARD_H7_ALL_DRV_MSG_H
+#ifndef RAIL_TARGET_DRV_MSG_H
+#define RAIL_TARGET_DRV_MSG_H
 
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include <string.h>
-#include <stdlib.h>
-#include <stdio.h>
 
-#define MAX_TOPIC_COUNT 20    // ×î¶àÖ§³ÖµÄ»°ÌâÊıÁ¿
-#define MSG_NAME_MAX    12    // »°ÌâÃû³Æ×î´ó³¤¶È
+#define MAX_TOPIC_COUNT 20    // æœ€å¤šæ”¯æŒçš„è¯é¢˜æ•°é‡
+#define MSG_NAME_MAX    12    // è¯é¢˜åç§°æœ€å¤§é•¿åº¦(å«ç»“æŸç¬¦)
 
 /**
- * @brief »°ÌâÀàĞÍ
+ * @brief è¯é¢˜å®ä¾‹, æŒæœ‰æ¶ˆæ¯ç¼“å†²åŒºä¸è®¿é—®äº’æ–¥é”
  *
  */
 typedef struct topic
 {
     char name[MSG_NAME_MAX];
-    void *msg;              // Ö¸ÏòmsgÊµÀıµÄÖ¸Õë
-    SemaphoreHandle_t sem;           // ±£Ö¤·¢²¼ÏûÏ¢µÄÔ­×ÓĞÔ
+    void *msg;              // æŒ‡å‘æ¶ˆæ¯ç¼“å†²åŒºçš„æŒ‡é’ˆ
+    SemaphoreHandle_t sem;  // ä¿è¯å‘å¸ƒ/è®¢é˜…æ¶ˆæ¯çš„åŸå­æ€§
 } topic_t;
 
 /**
- * @brief ¶©ÔÄÕßÀàĞÍ.Ã¿¸ö·¢²¼ÕßÓµÓĞ·¢²¼ÕßÊµÀı,²¢ÇÒ¿ÉÒÔÍ¨¹ıÁ´±í·ÃÎÊËùÓĞ¶©ÔÄÁË×Ô¼º·¢²¼µÄ»°ÌâµÄ¶©ÔÄÕß
+ * @brief è®¢é˜…è€…å®ä¾‹, ç»‘å®šä¸€ä¸ªå·²æ³¨å†Œçš„è¯é¢˜
  *
  */
 typedef struct sublisher
 {
     const char *topic_name;
-    topic_t *tp;               // »°ÌâµÄÖ¸Õë
-    uint8_t len;               // ÏûÏ¢ÀàĞÍ³¤¶È
+    topic_t *tp;               // è¯é¢˜çš„æŒ‡é’ˆ
+    uint8_t len;               // æ¶ˆæ¯ç±»å‹é•¿åº¦
 } subscriber_t;
 
 /**
- * @brief ·¢²¼ÕßÀàĞÍ.Ã¿¸ö·¢²¼ÕßÓµÓĞ·¢²¼ÕßÊµÀı,²¢ÇÒ¿ÉÒÔÍ¨¹ıÁ´±í·ÃÎÊËùÓĞ¶©ÔÄÁË×Ô¼º·¢²¼µÄ»°ÌâµÄ¶©ÔÄÕß
+ * @brief å‘å¸ƒè€…å®ä¾‹, ç»‘å®šä¸€ä¸ªå·²æ³¨å†Œçš„è¯é¢˜
  *
  */
 typedef struct publisher
 {
     const char *topic_name;
-    topic_t *tp;               // »°ÌâµÄÖ¸Õë
-    uint8_t len;               // ÏûÏ¢ÀàĞÍ³¤¶È
+    topic_t *tp;               // è¯é¢˜çš„æŒ‡é’ˆ
+    uint8_t len;               // æ¶ˆæ¯ç±»å‹é•¿åº¦
 } publisher_t;
 
 /**
- * @brief ¶©ÔÄnameµÄ»°ÌâÏûÏ¢
+ * @brief è®¢é˜…nameçš„è¯é¢˜æ¶ˆæ¯
  *
- * @param name »°ÌâÃû³Æ
- * @param len ÏûÏ¢³¤¶È,Í¨¹ısizeof()»ñÈ¡
- * @return subscriber_t* ·µ»Ø¶©ÔÄÕßÊµÀı
+ * @param name è¯é¢˜åç§°
+ * @param len æ¶ˆæ¯é•¿åº¦, é€šè¿‡sizeof()è·å–
+ * @return subscriber_t* è¿”å›è®¢é˜…è€…å®ä¾‹
+ * @note å¿…é¡»åœ¨è°ƒåº¦å™¨å¯åŠ¨åã€ä»»åŠ¡ä¸Šä¸‹æ–‡ä¸­è°ƒç”¨; åŒä¸€è¯é¢˜çš„æ‰€æœ‰å‘å¸ƒ/è®¢é˜…æ–¹å¿…é¡»ä¼ å…¥ç›¸åŒçš„len
  */
 subscriber_t *sub_register(char *name, uint8_t len);
 
 /**
- * @brief ×¢²á³ÉÎªÏûÏ¢·¢²¼Õß
+ * @brief æ³¨å†Œæˆä¸ºæ¶ˆæ¯å‘å¸ƒè€…
  *
- * @param name ·¢²¼Õß·¢²¼µÄ»°ÌâÃû³Æ(»°Ìâ)
- * @param len  ÏûÏ¢ÀàĞÍ³¤¶È,Í¨¹ısizeof()»ñÈ¡
- * @return publisher_t* ·µ»Ø·¢²¼ÕßÊµÀı
+ * @param name å‘å¸ƒè€…å‘å¸ƒçš„è¯é¢˜åç§°(è¯é¢˜)
+ * @param len  æ¶ˆæ¯ç±»å‹é•¿åº¦, é€šè¿‡sizeof()è·å–
+ * @return publisher_t* è¿”å›å‘å¸ƒè€…å®ä¾‹
+ * @note å¿…é¡»åœ¨è°ƒåº¦å™¨å¯åŠ¨åã€ä»»åŠ¡ä¸Šä¸‹æ–‡ä¸­è°ƒç”¨; åŒä¸€è¯é¢˜çš„æ‰€æœ‰å‘å¸ƒ/è®¢é˜…æ–¹å¿…é¡»ä¼ å…¥ç›¸åŒçš„len
  */
 publisher_t *pub_register(char *name, uint8_t len);
 
 /**
- * @brief ·¢²¼ÏûÏ¢
+ * @brief è·å–è®¢é˜…çš„æ¶ˆæ¯
  *
- * @param pub ·¢²¼ÕßÊµÀıÖ¸Õë
- * @param data Êı¾İÖ¸Õë,½«Òª·¢²¼µÄÏûÏ¢·Åµ½´Ë´¦
- * @return uint8_t ·µ»ØÖµÎª0ËµÃ÷·¢²¼Ê§°Ü,Îª1ËµÃ÷·¢²¼³É¹¦
+ * @param sub è®¢é˜…è€…å®ä¾‹æŒ‡é’ˆ
+ * @param data æ•°æ®æŒ‡é’ˆ, æ¥æ”¶çš„æ¶ˆæ¯å°†ä¼šæ”¾åˆ°æ­¤å¤„
+ * @return uint8_t è¿”å›å€¼ä¸º1è¯´æ˜è·å–åˆ°äº†æ–°çš„æ¶ˆæ¯, 0ä¸ºè·å–å¤±è´¥(ç¼“å†²åŒºä¿æŒåŸå€¼)
  */
 uint8_t sub_get_msg(subscriber_t *sub, void *data);
 
 /**
- * @brief »ñÈ¡ÏûÏ¢
+ * @brief å‘å¸ƒæ¶ˆæ¯
  *
- * @param sub ¶©ÔÄÕßÊµÀıÖ¸Õë
- * @param data Êı¾İÖ¸Õë,½ÓÊÕµÄÏûÏ¢½«»á·Åµ½´Ë´¦
- * @return uint8_t ·µ»ØÖµÎª1ËµÃ÷»ñÈ¡µ½ÁËĞÂµÄÏûÏ¢
+ * @param pub å‘å¸ƒè€…å®ä¾‹æŒ‡é’ˆ
+ * @param data æ•°æ®æŒ‡é’ˆ, å°†è¦å‘å¸ƒçš„æ¶ˆæ¯æ”¾åˆ°æ­¤å¤„
+ * @return uint8_t è¿”å›å€¼ä¸º1è¯´æ˜å‘å¸ƒæˆåŠŸ, 0ä¸ºå‘å¸ƒå¤±è´¥
  */
 uint8_t pub_push_msg(publisher_t *pub, void *data);
 
 
-#endif //CTRBOARD_H7_ALL_DRV_MSG_H
+#endif //RAIL_TARGET_DRV_MSG_H

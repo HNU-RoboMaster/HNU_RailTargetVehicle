@@ -1,107 +1,116 @@
 #include "drv_msg.h"
 
-static uint8_t idx = 0;  // ¼ÇÂ¼µ±Ç°×¢²áµÄ»°ÌâÊıÁ¿
-static topic_t *topic_obj[MAX_TOPIC_COUNT] = {NULL};  // ±£´æ»°ÌâÊµÀıÖ¸Õë
+static uint8_t idx = 0;  // è®°å½•å½“å‰æ³¨å†Œçš„è¯é¢˜æ•°é‡
+static topic_t *topic_obj[MAX_TOPIC_COUNT] = {NULL};  // ä¿å­˜è¯é¢˜å®ä¾‹æŒ‡é’ˆ
 
 /**
- * @brief ¼ì²é»°ÌâÊµÀıÊÇ·ñÖØÃû
- * @param name »°ÌâÃû³Æ
- * @return 0:²»´æÔÚÖØÃû; ·Ç0:´æÔÚÖØÃû(·µ»ØË÷Òı+1)
+ * @brief æ£€æŸ¥è¯é¢˜å®ä¾‹æ˜¯å¦é‡å
+ * @param name è¯é¢˜åç§°
+ * @return 0:ä¸å­˜åœ¨é‡å; é0:å­˜åœ¨é‡å(è¿”å›ç´¢å¼•+1)
  */
 static uint8_t check_topic_name(char *name) {
     for (int i = 0; i < MAX_TOPIC_COUNT; i++) {
         if (topic_obj[i] != NULL) {
             if (strcmp(topic_obj[i]->name, name) == 0) {
-                return i + 1;  // ´æÔÚÖØÃû£¬·µ»ØË÷Òı+1
+                return i + 1;  // å­˜åœ¨é‡åï¼Œè¿”å›ç´¢å¼•+1
             }
         }
     }
-    return 0;  // ²»´æÔÚÖØÃû
+    return 0;  // ä¸å­˜åœ¨é‡å
 }
 
 /**
- * @brief ×¢²á³ÉÎªÏûÏ¢·¢²¼Õß
- * @param name »°ÌâÃû³Æ
- * @param len ÏûÏ¢ÀàĞÍ³¤¶È(sizeof»ñÈ¡)
- * @return ·¢²¼ÕßÊµÀıÖ¸Õë£¬NULL±íÊ¾Ê§°Ü
+ * @brief æ³¨å†Œæˆä¸ºæ¶ˆæ¯å‘å¸ƒè€…
+ * @param name è¯é¢˜åç§°
+ * @param len æ¶ˆæ¯ç±»å‹é•¿åº¦(sizeofè·å–)
+ * @return å‘å¸ƒè€…å®ä¾‹æŒ‡é’ˆï¼ŒNULLè¡¨ç¤ºå¤±è´¥
+ * @note å¿…é¡»åœ¨è°ƒåº¦å™¨å¯åŠ¨åã€ä»»åŠ¡ä¸Šä¸‹æ–‡ä¸­è°ƒç”¨ã€‚ä¸´ç•ŒåŒºé˜²æ­¢å¤šä»»åŠ¡å¹¶å‘æ³¨å†Œ
+ *       æ—¶æŠŠåŒä¸€è¯é¢˜å»ºæˆä¸¤ä»½(é‚£æ ·å‘å¸ƒä¸è®¢é˜…ä¼šç»‘åˆ°ä¸åŒç¼“å†²åŒºï¼Œæ¶ˆæ¯æ°¸ä¹…ä¸¢å¤±)ã€‚
  */
 publisher_t *pub_register(char *name, uint8_t len) {
-    if (name == NULL || len == 0 || idx >= MAX_TOPIC_COUNT) {
-        printf("pub_register: invalid parameter or topic full\r\n");
-        return NULL;
-    }
+    publisher_t *pub = NULL;
 
-    uint8_t check_num = check_topic_name(name);
-    publisher_t *pub = (publisher_t *)pvPortMalloc(sizeof(publisher_t));
-    if (pub == NULL) {
-        printf("pub_register: malloc publisher failed\r\n");
-        return NULL;
-    }
-    memset(pub, 0, sizeof(publisher_t));
-
-    if (!check_num) {  // ²»´æÔÚÖØÃû»°Ìâ£¬´´½¨ĞÂ»°Ìâ
-        topic_obj[idx] = (topic_t *)pvPortMalloc(sizeof(topic_t));
-        if (topic_obj[idx] == NULL) {
-            printf("pub_register: malloc topic failed\r\n");
-            vPortFree(pub);
-            return NULL;
-        }
-        memset(topic_obj[idx], 0, sizeof(topic_t));
-
-        // ·ÖÅäÏûÏ¢´æ´¢ÄÚ´æ
-        topic_obj[idx]->msg = pvPortMalloc(len);
-        if (topic_obj[idx]->msg == NULL) {
-            printf("pub_register: malloc msg buffer failed\r\n");
-            vPortFree(topic_obj[idx]);
-            vPortFree(pub);
-            return NULL;
+    taskENTER_CRITICAL();
+    do {
+        if (name == NULL || len == 0 || idx >= MAX_TOPIC_COUNT) {
+            break;
         }
 
-        // ´´½¨»¥³âĞÅºÅÁ¿
-        topic_obj[idx]->sem = xSemaphoreCreateMutex();
-        if (topic_obj[idx]->sem == NULL) {
-            printf("pub_register: create semaphore failed\r\n");
-            vPortFree(topic_obj[idx]->msg);
-            vPortFree(topic_obj[idx]);
-            vPortFree(pub);
-            return NULL;
+        const uint8_t check_num = check_topic_name(name);
+        pub = (publisher_t *)pvPortMalloc(sizeof(publisher_t));
+        if (pub == NULL) {
+            break;
         }
+        memset(pub, 0, sizeof(publisher_t));
 
-        // ³õÊ¼»¯»°ÌâÃû³Æ
-        strncpy(topic_obj[idx]->name, name, MSG_NAME_MAX - 1);
-        topic_obj[idx]->name[MSG_NAME_MAX - 1] = '\0';
+        if (!check_num) {  // ä¸å­˜åœ¨é‡åè¯é¢˜ï¼Œåˆ›å»ºæ–°è¯é¢˜
+            topic_obj[idx] = (topic_t *)pvPortMalloc(sizeof(topic_t));
+            if (topic_obj[idx] == NULL) {
+                vPortFree(pub);
+                pub = NULL;
+                break;
+            }
+            memset(topic_obj[idx], 0, sizeof(topic_t));
 
-        // °ó¶¨·¢²¼ÕßÓë»°Ìâ
-        pub->tp = topic_obj[idx];
-        pub->topic_name = topic_obj[idx]->name;
-        pub->len = len;
-        idx++;
-    } else {  // ´æÔÚÖØÃû»°Ìâ£¬Ö±½Ó°ó¶¨
-        pub->tp = topic_obj[check_num - 1];
-        pub->topic_name = topic_obj[check_num - 1]->name;
-        pub->len = len;
-    }
+            // åˆ†é…æ¶ˆæ¯å­˜å‚¨å†…å­˜å¹¶æ¸…é›¶: è®¢é˜…æ–¹åœ¨é¦–æ¬¡å‘å¸ƒå‰è¯»åˆ°çš„æ˜¯ç¡®å®šçš„å…¨é›¶å€¼
+            topic_obj[idx]->msg = pvPortMalloc(len);
+            if (topic_obj[idx]->msg == NULL) {
+                vPortFree(topic_obj[idx]);
+                topic_obj[idx] = NULL;
+                vPortFree(pub);
+                pub = NULL;
+                break;
+            }
+            memset(topic_obj[idx]->msg, 0, len);
+
+            // åˆ›å»ºäº’æ–¥ä¿¡å·é‡
+            topic_obj[idx]->sem = xSemaphoreCreateMutex();
+            if (topic_obj[idx]->sem == NULL) {
+                vPortFree(topic_obj[idx]->msg);
+                vPortFree(topic_obj[idx]);
+                topic_obj[idx] = NULL;
+                vPortFree(pub);
+                pub = NULL;
+                break;
+            }
+
+            // åˆå§‹åŒ–è¯é¢˜åç§°
+            strncpy(topic_obj[idx]->name, name, MSG_NAME_MAX - 1);
+            topic_obj[idx]->name[MSG_NAME_MAX - 1] = '\0';
+
+            // ç»‘å®šå‘å¸ƒè€…ä¸è¯é¢˜
+            pub->tp = topic_obj[idx];
+            pub->topic_name = topic_obj[idx]->name;
+            pub->len = len;
+            idx++;
+        } else {  // å­˜åœ¨é‡åè¯é¢˜ï¼Œç›´æ¥ç»‘å®š
+            pub->tp = topic_obj[check_num - 1];
+            pub->topic_name = topic_obj[check_num - 1]->name;
+            pub->len = len;
+        }
+    } while (0);
+    taskEXIT_CRITICAL();
 
     return pub;
 }
 
 /**
- * @brief ¶©ÔÄ»°ÌâÏûÏ¢
- * @param name »°ÌâÃû³Æ
- * @param len ÏûÏ¢³¤¶È(sizeof»ñÈ¡)
- * @return ¶©ÔÄÕßÊµÀıÖ¸Õë£¬NULL±íÊ¾Ê§°Ü
+ * @brief è®¢é˜…è¯é¢˜æ¶ˆæ¯
+ * @param name è¯é¢˜åç§°
+ * @param len æ¶ˆæ¯é•¿åº¦(sizeofè·å–)
+ * @return è®¢é˜…è€…å®ä¾‹æŒ‡é’ˆï¼ŒNULLè¡¨ç¤ºå¤±è´¥
  */
 subscriber_t *sub_register(char *name, uint8_t len) {
-    // ¸´ÓÃ·¢²¼Õß×¢²áÂß¼­£¬¹²Ïí»°ÌâÊµÀı
+    // å¤ç”¨å‘å¸ƒè€…æ³¨å†Œé€»è¾‘ï¼Œå…±äº«è¯é¢˜å®ä¾‹
     publisher_t *pub = pub_register(name, len);
     if (pub == NULL) {
         return NULL;
     }
 
-    // ×ª»»Îª¶©ÔÄÕßÊµÀı
+    // è½¬æ¢ä¸ºè®¢é˜…è€…å®ä¾‹
     subscriber_t *sub = (subscriber_t *)pvPortMalloc(sizeof(subscriber_t));
     if (sub == NULL) {
-        printf("sub_register: malloc subscriber failed\r\n");
+        vPortFree(pub);
         return NULL;
     }
     memset(sub, 0, sizeof(subscriber_t));
@@ -110,59 +119,55 @@ subscriber_t *sub_register(char *name, uint8_t len) {
     sub->topic_name = pub->topic_name;
     sub->len = pub->len;
 
-    // ÊÍ·ÅÁÙÊ±µÄ·¢²¼ÕßÊµÀı(½ö¸´ÓÃÁË×¢²áÂß¼­)
+    // é‡Šæ”¾ä¸´æ—¶çš„å‘å¸ƒè€…å®ä¾‹(ä»…å¤ç”¨äº†æ³¨å†Œé€»è¾‘)
     vPortFree(pub);
     return sub;
 }
 
 /**
- * @brief ·¢²¼ÏûÏ¢
- * @param pub ·¢²¼ÕßÊµÀı
- * @param data ´ı·¢²¼µÄÏûÏ¢Êı¾İ
- * @return 1:³É¹¦ 0:Ê§°Ü
+ * @brief å‘å¸ƒæ¶ˆæ¯
+ * @param pub å‘å¸ƒè€…å®ä¾‹
+ * @param data å¾…å‘å¸ƒçš„æ¶ˆæ¯æ•°æ®
+ * @return 1:æˆåŠŸ 0:å¤±è´¥
  */
 uint8_t pub_push_msg(publisher_t *pub, void *data) {
     if (pub == NULL || data == NULL || pub->tp == NULL) {
-        printf("pub_push_msg: invalid parameter\r\n");
         return 0;
     }
 
-    // »ñÈ¡»¥³âËø£¬³¬Ê±Ê±¼ä0(²»µÈ´ı)
+    // è·å–äº’æ–¥é”ï¼Œè¶…æ—¶æ—¶é—´0(ä¸ç­‰å¾…)
     if (xSemaphoreTake(pub->tp->sem, 0) != pdTRUE) {
-        printf("pub_push_msg: take semaphore failed\r\n");
         return 0;
     }
 
-    // ¸´ÖÆÏûÏ¢Êı¾İ
+    // å¤åˆ¶æ¶ˆæ¯æ•°æ®
     memcpy(pub->tp->msg, data, pub->len);
 
-    // ÊÍ·Å»¥³âËø
+    // é‡Šæ”¾äº’æ–¥é”
     xSemaphoreGive(pub->tp->sem);
     return 1;
 }
 
 /**
- * @brief »ñÈ¡¶©ÔÄµÄÏûÏ¢
- * @param sub ¶©ÔÄÕßÊµÀı
- * @param data ½ÓÊÕÏûÏ¢µÄ»º³åÇø
- * @return 1:³É¹¦ 0:Ê§°Ü
+ * @brief è·å–è®¢é˜…çš„æ¶ˆæ¯
+ * @param sub è®¢é˜…è€…å®ä¾‹
+ * @param data æ¥æ”¶æ¶ˆæ¯çš„ç¼“å†²åŒº
+ * @return 1:æˆåŠŸ 0:å¤±è´¥
  */
 uint8_t sub_get_msg(subscriber_t *sub, void *data) {
     if (sub == NULL || data == NULL || sub->tp == NULL) {
-        printf("sub_get_msg: invalid parameter\r\n");
         return 0;
     }
 
-    // »ñÈ¡»¥³âËø£¬³¬Ê±Ê±¼ä0(²»µÈ´ı)
+    // è·å–äº’æ–¥é”ï¼Œè¶…æ—¶æ—¶é—´0(ä¸ç­‰å¾…)
     if (xSemaphoreTake(sub->tp->sem, 0) != pdTRUE) {
-        printf("sub_get_msg: take semaphore failed\r\n");
         return 0;
     }
 
-    // ¸´ÖÆÏûÏ¢Êı¾İ
+    // å¤åˆ¶æ¶ˆæ¯æ•°æ®
     memcpy(data, sub->tp->msg, sub->len);
 
-    // ÊÍ·Å»¥³âËø
+    // é‡Šæ”¾äº’æ–¥é”
     xSemaphoreGive(sub->tp->sem);
     return 1;
 }

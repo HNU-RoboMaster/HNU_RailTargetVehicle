@@ -24,9 +24,9 @@ typedef struct
     uint32_t right_error_count;
 } ranging_state_t;
 
-extern volatile ranging_state_t g_ranging_state;
-
 void RangingTaskEntry(void *argument);
-uint8_t Ranging_AutomaticReady(uint32_t now);
+
+/* 纯函数: 用调用方持有的 ranging_fdb 快照判定数据是否可用(不读全局) */
+uint8_t Ranging_AutomaticReady(const ranging_state_t *state, uint32_t now);
 
 #endif

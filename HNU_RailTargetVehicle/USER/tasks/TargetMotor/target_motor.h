@@ -28,9 +28,8 @@ typedef struct
     uint32_t armor_feedback_count;
 } target_motor_test_state_t;
 
-extern volatile target_motor_test_state_t g_target_motor_test_state;
-
+/* 调度器启动前调用: 注册 PID 与电机(发布/订阅注册在 TargetMotorTaskEntry 内) */
 void TargetMotor_Init(void);
-void TargetMotor_Process(void);
+void TargetMotorTaskEntry(void *argument);
 
 #endif

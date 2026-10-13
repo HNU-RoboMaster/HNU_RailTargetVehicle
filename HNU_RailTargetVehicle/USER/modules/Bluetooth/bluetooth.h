@@ -3,6 +3,9 @@
 
 #include <stdint.h>
 
+#include "TargetMotor/target_motor.h"
+#include "ranging_task.h"
+
 #define BT_AUTO_TRACK_MIN_RPM   1500U
 #define BT_AUTO_TRACK_MAX_RPM   5500U
 #define BT_AUTO_TRACK_DEFAULT_RPM 1500U
@@ -58,9 +61,15 @@ typedef struct
     uint32_t framing_errors;
 } bt_test_state_t;
 
-extern volatile bt_test_state_t g_bt_test_state;
-
+/* 调度器启动前调用: 复位状态并开启 UART 接收中断 */
 void Bluetooth_Init(void);
-void Bluetooth_Process(void);
+
+/* 协议状态机主循环: 消费环形缓冲、解析、超时处理、应答组帧。
+   motor_fdb / ranging_fdb 为订阅到的快照, 仅在本次调用期间使用 */
+void Bluetooth_Process(const target_motor_test_state_t *motor_fdb,
+                       const ranging_state_t *ranging_fdb);
+
+/* 拷贝一份当前协议状态, 供任务发布 bt_cmd 话题 */
+void Bluetooth_GetState(bt_test_state_t *out);
 
 #endif

@@ -27,14 +27,15 @@ extern "C" {
 #define VL53L0X_I2C_TIMEOUT      100
 
 /*===========================================================================*/
-/* 传感器1 (TOF1) —— XSHUT + INT                                             */
+/* XSHUT 引脚(双传感器, 按 dev->sensor_id 选择)                              */
 /*===========================================================================*/
 
-#define VL53L0X_XSHUT_PORT       XSHUT1_GPIO_Port
-#define VL53L0X_XSHUT_PIN        XSHUT1_Pin
-#define VL53L0X_XSHUT_LOW()      HAL_GPIO_WritePin(VL53L0X_XSHUT_PORT, VL53L0X_XSHUT_PIN, GPIO_PIN_RESET)
-#define VL53L0X_XSHUT_HIGH()     HAL_GPIO_WritePin(VL53L0X_XSHUT_PORT, VL53L0X_XSHUT_PIN, GPIO_PIN_SET)
+#define VL53L0X_XSHUT1_PORT      XSHUT1_GPIO_Port
+#define VL53L0X_XSHUT1_PIN       XSHUT1_Pin
+#define VL53L0X_XSHUT2_PORT      XSHUT2_GPIO_Port
+#define VL53L0X_XSHUT2_PIN       XSHUT2_Pin
 
+/* INT 引脚宏: 单测阶段未使用(轮询模式); 集成连续测距时改为 TOF1_INT/TOF2_INT */
 #define VL53L0X_INT_PORT         HALL_LEFT_GPIO_Port
 #define VL53L0X_INT_PIN          HALL_LEFT_Pin
 

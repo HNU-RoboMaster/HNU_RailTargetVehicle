@@ -28,6 +28,8 @@
 #include "Bluetooth/bluetooth.h"
 #include "Indicator/indicator.h"
 #include "TargetMotor/target_motor.h"
+#include "bluetooth_task.h"
+#include "motor.h"
 #include "ranging_task.h"
 
 /* USER CODE END Includes */
@@ -49,14 +51,33 @@
 
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN Variables */
+osThreadId_t motorTaskHandle;
+const osThreadAttr_t motorTask_attributes = {
+  .name = "motorTask",
+  .stack_size = 256 * 4,
+  .priority = (osPriority_t) osPriorityAboveNormal,
+};
 
+osThreadId_t targetMotorTaskHandle;
+const osThreadAttr_t targetMotorTask_attributes = {
+  .name = "targetMotor",
+  .stack_size = 384 * 4,
+  .priority = (osPriority_t) osPriorityNormal,
+};
+
+osThreadId_t bluetoothTaskHandle;
+const osThreadAttr_t bluetoothTask_attributes = {
+  .name = "bluetooth",
+  .stack_size = 512 * 4,
+  .priority = (osPriority_t) osPriorityLow,
+};
 /* USER CODE END Variables */
 /* Definitions for defaultTask */
 osThreadId_t defaultTaskHandle;
 const osThreadAttr_t defaultTask_attributes = {
   .name = "defaultTask",
   .stack_size = 256 * 4,
-  .priority = (osPriority_t) osPriorityNormal,
+  .priority = (osPriority_t) osPriorityLow,
 };
 
 osThreadId_t rangingTaskHandle;
@@ -106,7 +127,10 @@ void MX_FREERTOS_Init(void) {
   defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
+  motorTaskHandle = osThreadNew(MotorTaskEntry, NULL, &motorTask_attributes);
+  targetMotorTaskHandle = osThreadNew(TargetMotorTaskEntry, NULL, &targetMotorTask_attributes);
   rangingTaskHandle = osThreadNew(RangingTaskEntry, NULL, &rangingTask_attributes);
+  bluetoothTaskHandle = osThreadNew(BluetoothTaskEntry, NULL, &bluetoothTask_attributes);
   /* USER CODE END RTOS_THREADS */
 
   /* USER CODE BEGIN RTOS_EVENTS */
@@ -129,9 +153,7 @@ void StartDefaultTask(void *argument)
   for(;;)
   {
     Indicator_Process();
-    Bluetooth_Process();
-    TargetMotor_Process();
-    osDelay(1);
+    osDelay(20);
   }
   /* USER CODE END StartDefaultTask */
 }

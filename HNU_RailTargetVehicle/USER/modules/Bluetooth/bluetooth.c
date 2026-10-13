@@ -26,7 +26,11 @@
 #define BT_SPEED_CONFIG_TRACK_STOP_RPM 50U
 #define BT_SPEED_CONFIG_ARMOR_STOP_RPM 20U
 
-volatile bt_test_state_t g_bt_test_state;
+static volatile bt_test_state_t s_bt_state;
+
+/* 订阅快照指针: 仅在 Bluetooth_Process 调用链内有效 */
+static const target_motor_test_state_t *s_motor_fdb;
+static const ranging_state_t *s_ranging_fdb;
 
 static uint8_t rx_interrupt_byte;
 static volatile uint16_t rx_head;
@@ -115,49 +119,49 @@ static void send_status(uint8_t sequence)
     uint8_t payload[39] = {0};
     uint8_t ranging_flags = 0U;
 
-    payload[0] = g_bt_test_state.mode;
-    payload[1] = g_bt_test_state.emergency_stop;
-    payload[2] = g_bt_test_state.link_online;
-    payload[3] = (uint8_t)((g_target_motor_test_state.track_online ? 0x01U : 0U) |
-                           (g_target_motor_test_state.armor_online ? 0x02U : 0U));
-    write_u16_le(&payload[4], (uint16_t)g_target_motor_test_state.track_target_rpm);
-    write_u16_le(&payload[6], (uint16_t)g_target_motor_test_state.track_speed_rpm);
-    write_u16_le(&payload[8], (uint16_t)g_target_motor_test_state.track_current);
-    write_u16_le(&payload[10], (uint16_t)g_target_motor_test_state.armor_target_rpm);
-    write_u16_le(&payload[12], (uint16_t)g_target_motor_test_state.armor_speed_rpm);
-    write_u16_le(&payload[14], (uint16_t)g_target_motor_test_state.armor_current);
-    write_u16_le(&payload[16], g_target_motor_test_state.track_ecd);
-    write_u16_le(&payload[18], g_target_motor_test_state.armor_ecd);
+    payload[0] = s_bt_state.mode;
+    payload[1] = s_bt_state.emergency_stop;
+    payload[2] = s_bt_state.link_online;
+    payload[3] = (uint8_t)((s_motor_fdb->track_online ? 0x01U : 0U) |
+                           (s_motor_fdb->armor_online ? 0x02U : 0U));
+    write_u16_le(&payload[4], (uint16_t)s_motor_fdb->track_target_rpm);
+    write_u16_le(&payload[6], (uint16_t)s_motor_fdb->track_speed_rpm);
+    write_u16_le(&payload[8], (uint16_t)s_motor_fdb->track_current);
+    write_u16_le(&payload[10], (uint16_t)s_motor_fdb->armor_target_rpm);
+    write_u16_le(&payload[12], (uint16_t)s_motor_fdb->armor_speed_rpm);
+    write_u16_le(&payload[14], (uint16_t)s_motor_fdb->armor_current);
+    write_u16_le(&payload[16], s_motor_fdb->track_ecd);
+    write_u16_le(&payload[18], s_motor_fdb->armor_ecd);
     /* Identifies bytes 8/14 as CAN feedback current, not legacy PID output. */
     payload[20] = 0x43U;
     payload[21] = 0x49U;
-    payload[22] = g_target_motor_test_state.init_ok;
+    payload[22] = s_motor_fdb->init_ok;
 
-    if (g_ranging_state.init_ok) ranging_flags |= 0x01U;
-    if (g_ranging_state.left_valid) ranging_flags |= 0x02U;
-    if (g_ranging_state.right_valid) ranging_flags |= 0x04U;
-    if (g_ranging_state.left_endpoint) ranging_flags |= 0x08U;
-    if (g_ranging_state.right_endpoint) ranging_flags |= 0x10U;
-    if (g_ranging_state.left_alive) ranging_flags |= 0x20U;
-    if (g_ranging_state.right_alive) ranging_flags |= 0x40U;
+    if (s_ranging_fdb->init_ok) ranging_flags |= 0x01U;
+    if (s_ranging_fdb->left_valid) ranging_flags |= 0x02U;
+    if (s_ranging_fdb->right_valid) ranging_flags |= 0x04U;
+    if (s_ranging_fdb->left_endpoint) ranging_flags |= 0x08U;
+    if (s_ranging_fdb->right_endpoint) ranging_flags |= 0x10U;
+    if (s_ranging_fdb->left_alive) ranging_flags |= 0x20U;
+    if (s_ranging_fdb->right_alive) ranging_flags |= 0x40U;
     payload[23] = ranging_flags;
-    write_u16_le(&payload[24], g_ranging_state.left_mm);
-    write_u16_le(&payload[26], g_ranging_state.right_mm);
-    payload[28] = (uint8_t)g_target_motor_test_state.auto_move_direction;
-    write_u16_le(&payload[29], g_bt_test_state.auto_track_rpm);
-    write_u16_le(&payload[31], g_bt_test_state.auto_armor_rpm);
-    payload[33] = g_ranging_state.left_range_status;
-    payload[34] = g_ranging_state.right_range_status;
-    write_u16_le(&payload[35], g_bt_test_state.remote_track_full_scale_rpm);
-    write_u16_le(&payload[37], g_bt_test_state.remote_armor_full_scale_rpm);
+    write_u16_le(&payload[24], s_ranging_fdb->left_mm);
+    write_u16_le(&payload[26], s_ranging_fdb->right_mm);
+    payload[28] = (uint8_t)s_motor_fdb->auto_move_direction;
+    write_u16_le(&payload[29], s_bt_state.auto_track_rpm);
+    write_u16_le(&payload[31], s_bt_state.auto_armor_rpm);
+    payload[33] = s_ranging_fdb->left_range_status;
+    payload[34] = s_ranging_fdb->right_range_status;
+    write_u16_le(&payload[35], s_bt_state.remote_track_full_scale_rpm);
+    write_u16_le(&payload[37], s_bt_state.remote_armor_full_scale_rpm);
 
     send_frame(BT_CMD_STATUS, sequence, payload, sizeof(payload));
 }
 
 static void stop_motion_command(void)
 {
-    g_bt_test_state.move_command = 0;
-    g_bt_test_state.rotate_command = 0;
+    s_bt_state.move_command = 0;
+    s_bt_state.rotate_command = 0;
 }
 
 static void handle_frame(uint8_t command, uint8_t sequence,
@@ -166,10 +170,10 @@ static void handle_frame(uint8_t command, uint8_t sequence,
     uint8_t status = BT_STATUS_OK;
     const uint32_t now = HAL_GetTick();
 
-    g_bt_test_state.valid_frames++;
-    g_bt_test_state.link_online = 1U;
-    g_bt_test_state.last_command = command;
-    g_bt_test_state.last_sequence = sequence;
+    s_bt_state.valid_frames++;
+    s_bt_state.link_online = 1U;
+    s_bt_state.last_command = command;
+    s_bt_state.last_sequence = sequence;
     last_valid_frame_tick = now;
 
     switch (command)
@@ -184,13 +188,13 @@ static void handle_frame(uint8_t command, uint8_t sequence,
             {
                 status = BT_STATUS_BAD_PAYLOAD;
             }
-            else if (g_bt_test_state.emergency_stop && (payload[0] != BT_MODE_STOP))
+            else if (s_bt_state.emergency_stop && (payload[0] != BT_MODE_STOP))
             {
                 status = BT_STATUS_ESTOP_ACTIVE;
             }
             else
             {
-                g_bt_test_state.mode = payload[0];
+                s_bt_state.mode = payload[0];
                 stop_motion_command();
             }
             break;
@@ -200,18 +204,18 @@ static void handle_frame(uint8_t command, uint8_t sequence,
             {
                 status = BT_STATUS_BAD_PAYLOAD;
             }
-            else if (g_bt_test_state.emergency_stop)
+            else if (s_bt_state.emergency_stop)
             {
                 status = BT_STATUS_ESTOP_ACTIVE;
             }
-            else if (g_bt_test_state.mode != BT_MODE_REMOTE)
+            else if (s_bt_state.mode != BT_MODE_REMOTE)
             {
                 status = BT_STATUS_WRONG_MODE;
             }
             else
             {
-                g_bt_test_state.move_command = clamp_control(read_i16_le(&payload[0]));
-                g_bt_test_state.rotate_command = clamp_control(read_i16_le(&payload[2]));
+                s_bt_state.move_command = clamp_control(read_i16_le(&payload[0]));
+                s_bt_state.rotate_command = clamp_control(read_i16_le(&payload[2]));
                 last_remote_command_tick = now;
             }
             break;
@@ -223,8 +227,8 @@ static void handle_frame(uint8_t command, uint8_t sequence,
             }
             else
             {
-                g_bt_test_state.emergency_stop = 1U;
-                g_bt_test_state.mode = BT_MODE_STOP;
+                s_bt_state.emergency_stop = 1U;
+                s_bt_state.mode = BT_MODE_STOP;
                 stop_motion_command();
             }
             break;
@@ -234,10 +238,10 @@ static void handle_frame(uint8_t command, uint8_t sequence,
             {
                 status = BT_STATUS_BAD_PAYLOAD;
             }
-            else if (g_bt_test_state.emergency_stop)
+            else if (s_bt_state.emergency_stop)
             {
-                g_bt_test_state.emergency_stop = 0U;
-                g_bt_test_state.mode = BT_MODE_STOP;
+                s_bt_state.emergency_stop = 0U;
+                s_bt_state.mode = BT_MODE_STOP;
                 stop_motion_command();
             }
             /* If no emergency stop is active, clearing it is a harmless no-op. */
@@ -248,20 +252,20 @@ static void handle_frame(uint8_t command, uint8_t sequence,
             {
                 status = BT_STATUS_BAD_PAYLOAD;
             }
-            else if (g_bt_test_state.emergency_stop)
+            else if (s_bt_state.emergency_stop)
             {
                 status = BT_STATUS_ESTOP_ACTIVE;
             }
-            else if ((g_bt_test_state.mode != BT_MODE_STOP) &&
-                     (g_bt_test_state.mode != BT_MODE_REMOTE))
+            else if ((s_bt_state.mode != BT_MODE_STOP) &&
+                     (s_bt_state.mode != BT_MODE_REMOTE))
             {
                 status = BT_STATUS_WRONG_MODE;
             }
-            else if ((!g_target_motor_test_state.track_online) ||
-                     (!g_target_motor_test_state.armor_online) ||
-                     (abs_i16(g_target_motor_test_state.track_speed_rpm) >
+            else if ((!s_motor_fdb->track_online) ||
+                     (!s_motor_fdb->armor_online) ||
+                     (abs_i16(s_motor_fdb->track_speed_rpm) >
                       BT_SPEED_CONFIG_TRACK_STOP_RPM) ||
-                     (abs_i16(g_target_motor_test_state.armor_speed_rpm) >
+                     (abs_i16(s_motor_fdb->armor_speed_rpm) >
                       BT_SPEED_CONFIG_ARMOR_STOP_RPM))
             {
                 status = BT_STATUS_MOTOR_MOVING;
@@ -279,8 +283,8 @@ static void handle_frame(uint8_t command, uint8_t sequence,
                 }
                 else
                 {
-                    g_bt_test_state.auto_track_rpm = track_rpm;
-                    g_bt_test_state.auto_armor_rpm = armor_rpm;
+                    s_bt_state.auto_track_rpm = track_rpm;
+                    s_bt_state.auto_armor_rpm = armor_rpm;
                 }
             }
             break;
@@ -291,21 +295,21 @@ static void handle_frame(uint8_t command, uint8_t sequence,
             {
                 status = BT_STATUS_BAD_PAYLOAD;
             }
-            else if (g_bt_test_state.emergency_stop)
+            else if (s_bt_state.emergency_stop)
             {
                 status = BT_STATUS_ESTOP_ACTIVE;
             }
-            else if ((g_bt_test_state.mode != BT_MODE_STOP) &&
-                     (g_bt_test_state.mode != BT_MODE_REMOTE))
+            else if ((s_bt_state.mode != BT_MODE_STOP) &&
+                     (s_bt_state.mode != BT_MODE_REMOTE))
             {
                 status = BT_STATUS_WRONG_MODE;
             }
-            else if ((!g_target_motor_test_state.track_online) ||
-                     (abs_i16(g_target_motor_test_state.track_speed_rpm) >
+            else if ((!s_motor_fdb->track_online) ||
+                     (abs_i16(s_motor_fdb->track_speed_rpm) >
                       BT_SPEED_CONFIG_TRACK_STOP_RPM) ||
                      ((payload_length == 4U) &&
-                      ((!g_target_motor_test_state.armor_online) ||
-                       (abs_i16(g_target_motor_test_state.armor_speed_rpm) >
+                      ((!s_motor_fdb->armor_online) ||
+                       (abs_i16(s_motor_fdb->armor_speed_rpm) >
                         BT_SPEED_CONFIG_ARMOR_STOP_RPM))))
             {
                 status = BT_STATUS_MOTOR_MOVING;
@@ -315,7 +319,7 @@ static void handle_frame(uint8_t command, uint8_t sequence,
                 const uint16_t track_rpm = read_u16_le(payload);
                 const uint16_t armor_rpm = (payload_length == 4U) ?
                     read_u16_le(&payload[2]) :
-                    g_bt_test_state.remote_armor_full_scale_rpm;
+                    s_bt_state.remote_armor_full_scale_rpm;
                 if ((track_rpm < BT_REMOTE_TRACK_MIN_RPM) ||
                     (track_rpm > BT_REMOTE_TRACK_MAX_RPM) ||
                     (armor_rpm < BT_REMOTE_ARMOR_MIN_RPM) ||
@@ -325,8 +329,8 @@ static void handle_frame(uint8_t command, uint8_t sequence,
                 }
                 else
                 {
-                    g_bt_test_state.remote_track_full_scale_rpm = track_rpm;
-                    g_bt_test_state.remote_armor_full_scale_rpm = armor_rpm;
+                    s_bt_state.remote_track_full_scale_rpm = track_rpm;
+                    s_bt_state.remote_armor_full_scale_rpm = armor_rpm;
                 }
             }
             break;
@@ -371,7 +375,7 @@ static void parse_byte(uint8_t byte)
     {
         if (parser_buffer[3] > BT_MAX_PAYLOAD)
         {
-            g_bt_test_state.framing_errors++;
+            s_bt_state.framing_errors++;
             parser_state = 0U;
             return;
         }
@@ -390,7 +394,7 @@ static void parse_byte(uint8_t byte)
         }
         else
         {
-            g_bt_test_state.crc_errors++;
+            s_bt_state.crc_errors++;
         }
         parser_state = 0U;
     }
@@ -398,12 +402,12 @@ static void parse_byte(uint8_t byte)
 
 void Bluetooth_Init(void)
 {
-    memset((void *)&g_bt_test_state, 0, sizeof(g_bt_test_state));
-    g_bt_test_state.mode = BT_MODE_STOP;
-    g_bt_test_state.auto_track_rpm = BT_AUTO_TRACK_DEFAULT_RPM;
-    g_bt_test_state.auto_armor_rpm = BT_AUTO_ARMOR_DEFAULT_RPM;
-    g_bt_test_state.remote_track_full_scale_rpm = BT_REMOTE_TRACK_DEFAULT_RPM;
-    g_bt_test_state.remote_armor_full_scale_rpm = BT_REMOTE_ARMOR_DEFAULT_RPM;
+    memset((void *)&s_bt_state, 0, sizeof(s_bt_state));
+    s_bt_state.mode = BT_MODE_STOP;
+    s_bt_state.auto_track_rpm = BT_AUTO_TRACK_DEFAULT_RPM;
+    s_bt_state.auto_armor_rpm = BT_AUTO_ARMOR_DEFAULT_RPM;
+    s_bt_state.remote_track_full_scale_rpm = BT_REMOTE_TRACK_DEFAULT_RPM;
+    s_bt_state.remote_armor_full_scale_rpm = BT_REMOTE_ARMOR_DEFAULT_RPM;
     rx_head = 0U;
     rx_tail = 0U;
     parser_state = 0U;
@@ -413,8 +417,12 @@ void Bluetooth_Init(void)
     (void)HAL_UART_Receive_IT(&huart1, &rx_interrupt_byte, 1U);
 }
 
-void Bluetooth_Process(void)
+void Bluetooth_Process(const target_motor_test_state_t *motor_fdb,
+                       const ranging_state_t *ranging_fdb)
 {
+    s_motor_fdb = motor_fdb;
+    s_ranging_fdb = ranging_fdb;
+
     while (rx_tail != rx_head)
     {
         const uint8_t byte = rx_ring[rx_tail];
@@ -423,18 +431,18 @@ void Bluetooth_Process(void)
     }
 
     const uint32_t now = HAL_GetTick();
-    if (g_bt_test_state.link_online && ((now - last_valid_frame_tick) > BT_LINK_TIMEOUT_MS))
+    if (s_bt_state.link_online && ((now - last_valid_frame_tick) > BT_LINK_TIMEOUT_MS))
     {
-        g_bt_test_state.link_online = 0U;
-        g_bt_test_state.mode = BT_MODE_STOP;
+        s_bt_state.link_online = 0U;
+        s_bt_state.mode = BT_MODE_STOP;
         stop_motion_command();
     }
-    if ((g_bt_test_state.mode == BT_MODE_REMOTE) &&
+    if ((s_bt_state.mode == BT_MODE_REMOTE) &&
         ((now - last_remote_command_tick) > BT_REMOTE_TIMEOUT_MS))
     {
         stop_motion_command();
     }
-    Indicator_SetBluetoothConnected(g_bt_test_state.link_online);
+    Indicator_SetBluetoothConnected(s_bt_state.link_online);
 }
 
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
@@ -449,7 +457,7 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
         }
         else
         {
-            g_bt_test_state.framing_errors++;
+            s_bt_state.framing_errors++;
         }
         (void)HAL_UART_Receive_IT(&huart1, &rx_interrupt_byte, 1U);
     }
@@ -462,4 +470,10 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
         __HAL_UART_CLEAR_OREFLAG(&huart1);
         (void)HAL_UART_Receive_IT(&huart1, &rx_interrupt_byte, 1U);
     }
+}
+
+void Bluetooth_GetState(bt_test_state_t *out)
+{
+    if (out == NULL) return;
+    memcpy(out, (const void *)&s_bt_state, sizeof(*out));
 }

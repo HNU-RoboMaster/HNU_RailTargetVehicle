@@ -26,14 +26,14 @@
 //All rights reserved									  
 //////////////////////////////////////////////////////////////////////////////////
 
-//vl53l0x�豸I2C��Ϣ
+/* VL53L0X 设备 I2C 信息(原 ALIENTEK 移植, 尾部追加字段安全: core 库不依赖布局) */
 typedef struct {
     VL53L0X_DevData_t Data;              /*!< embed ST Ewok Dev  data as "Data"*/
     /*!< user specific field */
     uint8_t   I2cDevAddr;                /*!< i2c device address user specific field */
     uint8_t   comms_type;                /*!< Type of comms : VL53L0X_COMMS_I2C or VL53L0X_COMMS_SPI */
     uint16_t  comms_speed_khz;           /*!< Comms speed [kHz] : typically 400kHz for I2C           */
-
+    uint8_t   sensor_id;                 /*!< 1=TOF1(车头/left), 2=TOF2(车尾/right), 决定 XSHUT 选择 */
 } VL53L0X_Dev_t;
 
 

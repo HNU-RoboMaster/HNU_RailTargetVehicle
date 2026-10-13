@@ -49,33 +49,45 @@ else ()
 endif ()
 
 include_directories(${includes}
-        USER/modules/VL53L0X/core/inc
-        USER/modules/VL53L0X/platform/inc
-        USER/modules/VL53L0X/app
         USER/algorithm/PID
         USER/modules/BSP_CAN
         USER/modules/DJI_motor
         USER/modules/dwt
         USER/modules/Msg
+        USER/modules
         USER/algorithm/arm_math
+        USER/modules/VL53L0X/core/inc
+        USER/modules/VL53L0X/platform/inc
+        USER/modules/VL53L0X/app
+        USER/tasks
         USER/tasks/ranging
+        USER/tasks/motor
+        USER/tasks/TargetMotor
+        USER/tasks/bluetooth
+        USER/modules/Bluetooth
+        USER/modules/Indicator
 )
 
 add_definitions(${defines})
 
 file(GLOB_RECURSE SOURCES ${sources})
-file(GLOB_RECURSE VL53L0X_SOURCES
-        "USER/modules/VL53L0X/core/src/*.c"
-        "USER/modules/VL53L0X/platform/src/*.c"
-        "USER/modules/VL53L0X/app/*.c"
+file(GLOB_RECURSE USER_SOURCES
         "USER/algorithm/PID/*.c"
         "USER/modules/BSP_CAN/*.c"
         "USER/modules/DJI_motor/*.c"
         "USER/modules/dwt/*.c"
         "USER/modules/Msg/*.c"
+        "USER/modules/VL53L0X/core/src/*.c"
+        "USER/modules/VL53L0X/platform/src/*.c"
+        "USER/modules/VL53L0X/app/*.c"
         "USER/tasks/ranging/*.c"
+        "USER/tasks/motor/*.c"
+        "USER/tasks/TargetMotor/*.c"
+        "USER/tasks/bluetooth/*.c"
+        "USER/modules/Bluetooth/*.c"
+        "USER/modules/Indicator/*.c"
 )
-list(APPEND SOURCES $${VL53L0X_SOURCES})
+list(APPEND SOURCES $${USER_SOURCES})
 
 set(LINKER_SCRIPT $${CMAKE_SOURCE_DIR}/${linkerScript})
 

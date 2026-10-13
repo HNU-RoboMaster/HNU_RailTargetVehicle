@@ -2,13 +2,16 @@
 
 #include <string.h>
 
+#include "Indicator/indicator.h"
 #include "cmsis_os2.h"
+#include "drv_msg.h"
 #include "main.h"
 
 #define HALL_CONFIRM_SAMPLES  3U
 #define HALL_SAMPLE_PERIOD_MS 5U
 
-volatile ranging_state_t g_ranging_state;
+static ranging_state_t s_rng;
+static publisher_t *pub_rng;
 
 static uint8_t left_active_count;
 static uint8_t left_release_count;
@@ -16,9 +19,9 @@ static uint8_t right_active_count;
 static uint8_t right_release_count;
 
 static void update_hall_endpoint(volatile uint8_t *endpoint,
-                                 uint8_t raw_active,
-                                 uint8_t *active_count,
-                                 uint8_t *release_count)
+                                          uint8_t raw_active,
+                                          uint8_t *active_count,
+                                          uint8_t *release_count)
 {
     if (raw_active)
     {
@@ -34,25 +37,34 @@ static void update_hall_endpoint(volatile uint8_t *endpoint,
     }
 }
 
-uint8_t Ranging_AutomaticReady(uint32_t now)
+uint8_t Ranging_AutomaticReady(const ranging_state_t *state, uint32_t now)
 {
-    return (uint8_t)(g_ranging_state.init_ok &&
-                     g_ranging_state.left_alive &&
-                     g_ranging_state.right_alive &&
-                     ((now - g_ranging_state.left_update_tick) <=
+    if (state == NULL) return 0U;
+
+    return (uint8_t)(state->init_ok &&
+                     state->left_alive &&
+                     state->right_alive &&
+                     ((now - state->left_update_tick) <=
                       RANGING_DATA_TIMEOUT_MS) &&
-                     ((now - g_ranging_state.right_update_tick) <=
+                     ((now - state->right_update_tick) <=
                       RANGING_DATA_TIMEOUT_MS));
 }
 
 void RangingTaskEntry(void *argument)
 {
     (void)argument;
-    memset((void *)&g_ranging_state, 0, sizeof(g_ranging_state));
+    memset(&s_rng, 0, sizeof(s_rng));
 
-    g_ranging_state.init_ok = 1U;
-    g_ranging_state.left_alive = 1U;
-    g_ranging_state.right_alive = 1U;
+    s_rng.init_ok = 1U;
+    s_rng.left_alive = 1U;
+    s_rng.right_alive = 1U;
+
+    pub_rng = pub_register("ranging_fdb", sizeof(ranging_state_t));
+    if (pub_rng == NULL)
+    {
+        Indicator_FaultLatch();
+        configASSERT(0);
+    }
 
     for (;;)
     {
@@ -65,17 +77,19 @@ void RangingTaskEntry(void *argument)
                       GPIO_PIN_RESET);
 
         /* ES3144 module digital output is active low. */
-        g_ranging_state.left_valid = left_raw_active;
-        g_ranging_state.right_valid = right_raw_active;
-        g_ranging_state.left_update_tick = now;
-        g_ranging_state.right_update_tick = now;
+        s_rng.left_valid = left_raw_active;
+        s_rng.right_valid = right_raw_active;
+        s_rng.left_update_tick = now;
+        s_rng.right_update_tick = now;
 
-        update_hall_endpoint(&g_ranging_state.left_endpoint,
+        update_hall_endpoint(&s_rng.left_endpoint,
                              left_raw_active,
                              &left_active_count, &left_release_count);
-        update_hall_endpoint(&g_ranging_state.right_endpoint,
+        update_hall_endpoint(&s_rng.right_endpoint,
                              right_raw_active,
                              &right_active_count, &right_release_count);
+
+        (void)pub_push_msg(pub_rng, (void *)&s_rng);
 
         osDelay(HALL_SAMPLE_PERIOD_MS);
     }

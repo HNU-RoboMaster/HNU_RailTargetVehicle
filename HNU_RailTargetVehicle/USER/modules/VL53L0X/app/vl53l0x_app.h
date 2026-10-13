@@ -1,7 +1,9 @@
 /**
  * @file    vl53l0x_app.h
- * @brief   VL53L0X 应用层头文件
- *          提供测量模式定义、初始化与测距 API
+ * @brief   VL53L0X 应用层(双传感器): 上电 / 改址 / 单次测距
+ *
+ * @note    USART1 为蓝牙二进制协议专用, 本模块禁止任何 printf/日志输出。
+ *          连续测距 + 中断模式在集成到 ranging_task 时补充。
  */
 
 #ifndef __VL53L0X_APP_H
@@ -14,65 +16,35 @@
 extern "C" {
 #endif
 
-/*===========================================================================*/
-/* 测量模式宏                                                                */
-/*===========================================================================*/
-#define VL53L0X_MODE_DEFAULT        0   /* 默认模式       */
-#define VL53L0X_MODE_HIGH_ACCURACY  1   /* 高精度模式     */
-#define VL53L0X_MODE_LONG_RANGE     2   /* 长距离模式     */
-#define VL53L0X_MODE_HIGH_SPEED     3   /* 高速模式       */
+/* 两个传感器的自定义 8-bit 地址。
+   0x52 只作上电瞬间的过渡地址, 任意时刻不得有两个设备同时响应 0x52 */
+#define VL53L0X_ADDR_LEFT    0x54U   /* TOF1: 车头 / left  */
+#define VL53L0X_ADDR_RIGHT   0x56U   /* TOF2: 车尾 / right */
 
-/*===========================================================================*/
-/* 模式配置结构体                                                            */
-/*===========================================================================*/
-typedef struct {
-    FixPoint1616_t signalLimit;          /* 信号阈值                    */
-    FixPoint1616_t sigmaLimit;           /* Sigma 阈值                  */
-    uint32_t       timingBudget;         /* 测量时间预算 (微秒)          */
-    uint8_t        preRangeVcselPeriod;  /* 预范围 VCSEL 周期           */
-    uint8_t        finalRangeVcselPeriod;/* 最终范围 VCSEL 周期          */
-} VL53L0X_ModeConfig_t;
-
-/*===========================================================================*/
-/* 全局变量                                                                  */
-/*===========================================================================*/
-extern VL53L0X_Dev_t                   vl53l0x_dev;    /* 设备句柄       */
-extern VL53L0X_RangingMeasurementData_t vl53l0x_data;  /* 测量结果       */
-extern volatile uint16_t               Distance_data;  /* 距离值 (mm)    */
-extern volatile uint8_t                g_tof_ready;    /* 数据就绪标志   */
-extern const VL53L0X_ModeConfig_t      Mode_data[];    /* 4 种模式参数   */
-
-/*===========================================================================*/
-/* API 函数                                                                  */
-/*===========================================================================*/
-
-/** @brief 初始化 VL53L0X 传感器 */
+/**
+ * @brief  初始化传感器: 按 dev->sensor_id 选 XSHUT 断电→上电, DataInit 并验证通信
+ * @param  dev  设备句柄, 调用前必须设置 dev->sensor_id = 1(TOF1) 或 2(TOF2)
+ * @retval VL53L0X_ERROR_NONE 成功
+ * @note   调用前另一路传感器的 XSHUT 应保持低(断电), 使本传感器独占总线
+ */
 VL53L0X_Error vl53l0x_init(VL53L0X_Dev_t *dev);
 
-/** @brief 设置测量模式（需在测距前调用） */
-VL53L0X_Error vl53l0x_set_mode(VL53L0X_Dev_t *dev, uint8_t mode);
+/**
+ * @brief  把已初始化的传感器(处于默认 0x52)改到 new_addr(8-bit 格式)
+ * @param  dev      设备句柄
+ * @param  new_addr 新地址, 如 VL53L0X_ADDR_LEFT(0x54)
+ * @retval VL53L0X_ERROR_NONE 成功(含新地址回读验证)
+ */
+VL53L0X_Error vl53l0x_addr_set(VL53L0X_Dev_t *dev, uint8_t new_addr);
 
-/** @brief 执行一次单次测距，结果存入 pdata 和 Distance_data */
-VL53L0X_Error vl53l0x_start_single_test(VL53L0X_Dev_t *dev,
-    VL53L0X_RangingMeasurementData_t *pdata, char *buf);
-
-/** @brief 打印 PAL 错误信息 */
-void print_pal_error(VL53L0X_Error Status);
-
-/** @brief 获取模式名称字符串 */
-void mode_string(uint8_t mode, char *buf);
-
-/** @brief 打印设备信息 */
-void vl53l0x_info(void);
-
-/** @brief 执行一次测距并打印结果（用户最常用） */
-void One_measurement(uint8_t mode);
-
-/** @brief 启动连续测距 + 中断通知模式 */
-VL53L0X_Error vl53l0x_interrupt_start(VL53L0X_Dev_t *dev, uint8_t mode);
-
-/** @brief 中断回调中读取测距数据（由 HAL_GPIO_EXTI_Callback 调用） */
-void vl53l0x_interrupt_handler(VL53L0X_Dev_t *dev);
+/**
+ * @brief  单次测距(内部寄存器级轮询, 阻塞约一个 timing budget), 不依赖 GPIO INT
+ * @param  dev   设备句柄
+ * @param  pdata 测量结果输出
+ * @retval VL53L0X_ERROR_NONE 成功(注意: 成功不代表量程内, 看 pdata->RangeStatus)
+ */
+VL53L0X_Error vl53l0x_single_measure(VL53L0X_Dev_t *dev,
+                                     VL53L0X_RangingMeasurementData_t *pdata);
 
 #ifdef __cplusplus
 }

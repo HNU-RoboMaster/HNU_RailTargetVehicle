@@ -82,8 +82,8 @@ int main(void)
 
   /* USER CODE END Init */
 
-  /* Configure the system clock */
-  SystemClock_Config();   /* DEBUG: 暂时跳过，用默认 HSI 16MHz 测试 */
+  /* Configure the system clock: HSE 12MHz, PLLM=6/PLLN=168/PLLP=2 -> SYSCLK 168MHz */
+  SystemClock_Config();
 
   /* USER CODE BEGIN SysInit */
 

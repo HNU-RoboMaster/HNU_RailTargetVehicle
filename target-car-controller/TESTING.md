@@ -86,7 +86,7 @@ npm start
 ### 断联
 
 - 断开串口或关闭蓝牙后约600 ms，PH10指示灯恢复闪烁。
-- 调试器中 `g_bt_test_state.link_online=0`、`mode=0`、两个控制变量为0。
+- 调试器中 `s_bt_state.link_online=0`、`mode=0`、两个控制变量为0(2026-10 任务重构后协议状态为 bluetooth.c 内静态)。
 - 重新连接时必须重新发送模式和控制量。
 
 ## 5. 调试器观察变量
@@ -94,13 +94,15 @@ npm start
 在 Watch 窗口添加：
 
 ```c
-g_bt_test_state
-g_target_motor_test_state
+s_bt_state      /* bluetooth.c 静态: 协议状态与计数 */
+s_motor_state   /* tasks/TargetMotor 静态: 电机状态遥测 */
+s_rng           /* 测距快照: tasks/ranging 为发布源, tasks/TargetMotor 内为订阅快照 */
 ```
 
 重点观察：
 
 ```text
+/* s_bt_state */
 mode
 emergency_stop
 link_online
@@ -110,6 +112,7 @@ rotate_command
 valid_frames
 crc_errors
 framing_errors
+/* s_motor_state */
 track_target_rpm
 track_speed_rpm
 track_control_output
