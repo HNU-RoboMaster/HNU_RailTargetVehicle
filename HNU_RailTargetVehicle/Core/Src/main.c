@@ -28,6 +28,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "BSP_CAN.h"
+#include "tinyf_driver.h"
 #include "Bluetooth/bluetooth.h"
 #include "Indicator/indicator.h"
 #include "TargetMotor/target_motor.h"
@@ -97,6 +98,7 @@ int main(void)
   MX_CAN2_Init();
   MX_TIM14_Init();
   /* USER CODE BEGIN 2 */
+  TinyF_Init(&hcan2);   /* 先注册 CAN2 原始帧监听器, 再启动 CAN */
   CAN_Start();
   Indicator_Init();
   Bluetooth_Init();

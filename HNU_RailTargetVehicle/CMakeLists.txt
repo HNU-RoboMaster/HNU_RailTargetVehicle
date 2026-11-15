@@ -57,9 +57,6 @@ include_directories(Core/Inc Drivers/STM32F4xx_HAL_Driver/Inc Drivers/STM32F4xx_
         USER/modules/Msg
         USER/modules
         USER/algorithm/arm_math
-        USER/modules/VL53L0X/core/inc
-        USER/modules/VL53L0X/platform/inc
-        USER/modules/VL53L0X/app
         USER/tasks
         USER/tasks/ranging
         USER/tasks/motor
@@ -67,6 +64,7 @@ include_directories(Core/Inc Drivers/STM32F4xx_HAL_Driver/Inc Drivers/STM32F4xx_
         USER/tasks/bluetooth
         USER/modules/Bluetooth
         USER/modules/Indicator
+        USER/modules/TinyF
 )
 
 add_definitions(-DDEBUG -DUSE_HAL_DRIVER -DSTM32F407xx)
@@ -78,9 +76,7 @@ file(GLOB_RECURSE USER_SOURCES
         "USER/modules/DJI_motor/*.c"
         "USER/modules/dwt/*.c"
         "USER/modules/Msg/*.c"
-        "USER/modules/VL53L0X/core/src/*.c"
-        "USER/modules/VL53L0X/platform/src/*.c"
-        "USER/modules/VL53L0X/app/*.c"
+        "USER/modules/TinyF/*.c"
         "USER/tasks/ranging/*.c"
         "USER/tasks/motor/*.c"
         "USER/tasks/TargetMotor/*.c"

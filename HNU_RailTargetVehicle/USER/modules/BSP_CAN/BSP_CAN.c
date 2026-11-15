@@ -9,6 +9,14 @@
 
 #include "can.h"
 
+/* ======================== 内部状态 ======================== */
+
+#define CAN_RX_LISTENER_MAX  4U
+
+/* 原始帧监听器表: 只在初始化阶段注册, 中断中只读 */
+static CAN_RxListener_t s_rx_listeners[CAN_RX_LISTENER_MAX];
+static volatile uint32_t s_rx_listener_count;
+
 /* ======================== 内部函数 ======================== */
 
 /**
@@ -122,12 +130,30 @@ uint8_t CANReceiveMessage(CAN_HandleTypeDef *hcan, uint32_t *id, uint8_t *data)
     return (uint8_t)RxHeader.DLC;
 }
 
+/**
+ * @brief   注册 CAN 原始帧监听器
+ * @note    单写者(初始化阶段) + 中断只读; 先写表项再递增计数, 保证中断
+ *          看到的表项已初始化
+ */
+void CAN_AddRxListener(CAN_RxListener_t listener)
+{
+    uint32_t count = s_rx_listener_count;
+
+    if ((listener == NULL) || (count >= CAN_RX_LISTENER_MAX))
+        return;
+
+    s_rx_listeners[count] = listener;
+    __DMB();
+    s_rx_listener_count = count + 1U;
+}
+
 /* ======================== HAL 中断回调 ======================== */
 
 /**
  * @brief   HAL CAN FIFO0消息挂起回调 (CAN1 & CAN2)
  * @note    由 HAL_CAN_IRQHandler 在中断上下文中调用
- * @note    此函数读取消息后将数据分发给 can1_rx_callback() / can2_rx_callback()
+ * @note    此函数读取消息后将数据分发给 can1_rx_callback() / can2_rx_callback(),
+ *          随后再分发给通过 CAN_AddRxListener() 注册的原始帧监听器
  * @warning 请删除 main.c 中原有的 HAL_CAN_RxFifo0MsgPendingCallback,
  *          改为重写 __weak can1_rx_callback() / can2_rx_callback() 实现接收处理
  */
@@ -135,6 +161,8 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
 {
     CAN_RxHeaderTypeDef RxHeader;
     uint8_t data[8];
+    uint32_t listener_count;
+    uint32_t i;
 
     if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &RxHeader, data) != HAL_OK)
         return;
@@ -146,6 +174,12 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
     else if (hcan == &hcan2)
     {
         can2_rx_callback(RxHeader.StdId, data);
+    }
+
+    listener_count = s_rx_listener_count;
+    for (i = 0U; i < listener_count; ++i)
+    {
+        s_rx_listeners[i](hcan, RxHeader.StdId, data, (uint8_t)RxHeader.DLC);
     }
 }
 

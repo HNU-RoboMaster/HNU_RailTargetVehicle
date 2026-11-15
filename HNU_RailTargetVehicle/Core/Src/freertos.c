@@ -82,8 +82,8 @@ const osThreadAttr_t defaultTask_attributes = {
 
 osThreadId_t rangingTaskHandle;
 const osThreadAttr_t rangingTask_attributes = {
-  .name = "hallTask",
-  .stack_size = 512 * 4,
+  .name = "rangingTask",
+  .stack_size = 1024 * 4,   /* 测距驱动调用链较深, 4KB 余量 */
   .priority = (osPriority_t) osPriorityBelowNormal,
 };
 

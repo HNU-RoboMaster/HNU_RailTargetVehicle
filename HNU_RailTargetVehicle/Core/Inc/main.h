@@ -59,14 +59,6 @@ void Error_Handler(void);
 /* Private defines -----------------------------------------------------------*/
 #define LED_Pin GPIO_PIN_10
 #define LED_GPIO_Port GPIOH
-#define HALL_LEFT_Pin GPIO_PIN_12
-#define HALL_LEFT_GPIO_Port GPIOB
-#define XSHUT1_Pin GPIO_PIN_13
-#define XSHUT1_GPIO_Port GPIOB
-#define HALL_RIGHT_Pin GPIO_PIN_14
-#define HALL_RIGHT_GPIO_Port GPIOB
-#define XSHUT2_Pin GPIO_PIN_15
-#define XSHUT2_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
 

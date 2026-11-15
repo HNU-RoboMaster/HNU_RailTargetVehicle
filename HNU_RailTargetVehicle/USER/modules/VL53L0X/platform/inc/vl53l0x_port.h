@@ -27,17 +27,26 @@ extern "C" {
 #define VL53L0X_I2C_TIMEOUT      100
 
 /*===========================================================================*/
-/* XSHUT 引脚(双传感器, 按 dev->sensor_id 选择)                              */
+/* 传感器数量与索引                                                          */
 /*===========================================================================*/
 
-#define VL53L0X_XSHUT1_PORT      XSHUT1_GPIO_Port
-#define VL53L0X_XSHUT1_PIN       XSHUT1_Pin
-#define VL53L0X_XSHUT2_PORT      XSHUT2_GPIO_Port
-#define VL53L0X_XSHUT2_PIN       XSHUT2_Pin
+#define VL53L0X_COUNT            2U      /* 挂载的传感器数量              */
 
-/* INT 引脚宏: 单测阶段未使用(轮询模式); 集成连续测距时改为 TOF1_INT/TOF2_INT */
-#define VL53L0X_INT_PORT         HALL_LEFT_GPIO_Port
-#define VL53L0X_INT_PIN          HALL_LEFT_Pin
+/*===========================================================================*/
+/* 按索引取引脚（编译期常量，供传感器表静态初始化）                          */
+/*===========================================================================*/
+
+#define VL53L0X_XSHUT_PORT_OF(i)  ((i) == 0 ? XSHUT1_GPIO_Port : XSHUT2_GPIO_Port)
+#define VL53L0X_XSHUT_PIN_OF(i)   ((i) == 0 ? XSHUT1_Pin       : XSHUT2_Pin)
+#define VL53L0X_INT_PORT_OF(i)    ((i) == 0 ? TOF1_INT_GPIO_Port : TOF2_INT_GPIO_Port)
+#define VL53L0X_INT_PIN_OF(i)     ((i) == 0 ? TOF1_INT_Pin     : TOF2_INT_Pin)
+
+/*===========================================================================*/
+/* XSHUT 操作（按端口/引脚，可作用于任意一颗传感器）                          */
+/*===========================================================================*/
+
+#define VL53L0X_XSHUT_LOW(port, pin)   HAL_GPIO_WritePin((port), (pin), GPIO_PIN_RESET)
+#define VL53L0X_XSHUT_HIGH(port, pin)  HAL_GPIO_WritePin((port), (pin), GPIO_PIN_SET)
 
 /*===========================================================================*/
 /* 延时宏                                                                    */
@@ -47,11 +56,27 @@ extern "C" {
 #define VL53L0X_DELAY_MS(ms)     HAL_Delay(ms)
 
 /*===========================================================================*/
-/* VL53L0X 默认地址                                                          */
+/* I2C 地址分配（8-bit 格式，必须为偶数：API 内部写 addr/2）                  */
 /*===========================================================================*/
 
-/** @brief VL53L0X 默认 I2C 8-bit 地址 (0x29 << 1) */
+/** @brief 上电默认 I2C 8-bit 地址 (0x29 << 1)，两颗上电都是此地址 */
 #define VL53L0X_ADDR_DEFAULT     0x52
+
+/** @brief TOF1 分配地址 (7-bit 0x2A)，必须离开默认地址以支持单颗独立复位 */
+#define VL53L0X_ADDR_TOF1        0x54
+
+/** @brief TOF2 分配地址 (7-bit 0x2B)，必须离开默认地址以支持单颗独立复位 */
+#define VL53L0X_ADDR_TOF2        0x56
+
+/*===========================================================================*/
+/* 复位时序                                                                  */
+/*===========================================================================*/
+
+/** @brief XSHUT 拉低保持时间，确保器件断电复位 */
+#define VL53L0X_XSHUT_HOLD_MS    10U
+
+/** @brief XSHUT 释放后等待启动（t_boot 典型 1.2ms，留足余量） */
+#define VL53L0X_BOOT_MS          30U
 
 #ifdef __cplusplus
 }

@@ -18,7 +18,7 @@
 </head>
 <body>
 <main class="app">
-  <header><div><h1>轨道靶车控制</h1><p>目标车 TC-01 · 双霍尔端点版</p></div><span class="online" id="online">设备离线</span></header>
+  <header><div><h1>轨道靶车控制</h1><p>目标车 TC-01 · 双 TOF 测距版</p></div><span class="online" id="online">设备离线</span></header>
   <div class="car"><div class="rail"></div><div class="vehicle" id="vehicle"></div></div>
   <p class="label">比例运动摇杆</p>
   <div class="joy-wrap"><div class="joy disabled" id="joy"><span class="arrow up">↶</span><span class="arrow down">↷</span><span class="arrow left">←</span><span class="arrow right">→</span><div class="knob" id="knob">拖动</div></div></div>
@@ -42,7 +42,7 @@
     </div>
   </section>
   <footer class="footer"><p class="hint" id="hint">先连接蓝牙虚拟串口，再测试按钮与摇杆</p><div class="connect-bar"><select id="ports" class="port-select"><option value="">选择蓝牙串口</option></select><button id="connect" class="connect-btn">连接</button><button id="refresh" class="refresh-btn" title="刷新串口">↻</button></div></footer>
-  <section class="status motor-status"><b>霍尔端点与电机实时状态</b><div class="status-grid"><div class="data"><small>安全状态</small><b id="safetyState">--</b></div><div class="data"><small>蓝牙串口通信</small><b id="btCommState">未连接</b></div><div class="data"><small>左霍尔原始输入</small><b id="leftDistance">--</b></div><div class="data"><small>右霍尔原始输入</small><b id="rightDistance">--</b></div><div class="data"><small>左端点确认</small><b id="leftEndpoint">--</b></div><div class="data"><small>右端点确认</small><b id="rightEndpoint">--</b></div><div class="data"><small>自动方向</small><b id="autoDirection">--</b></div><div class="data"><small>M3508目标转速</small><b id="trackTarget">0 rpm</b></div><div class="data"><small>M3508实际转速</small><b id="trackActual">0 rpm</b></div><div class="data"><small>M3508 ECD</small><b id="trackEcd">0</b></div><div class="data"><small>M3508反馈电流<br>编码范围 -32768～32767</small><b id="trackCurrent">--</b></div><div class="data"><small>GM6020目标转速</small><b id="armorTarget">0 rpm</b></div><div class="data"><small>GM6020实际转速</small><b id="armorActual">0 rpm</b></div><div class="data"><small>GM6020反馈电流<br>编码范围 -32768～32767</small><b id="armorCurrent">--</b></div><div class="data"><small>GM6020 ECD</small><b id="armorEcd">0</b></div></div><p class="speed-note">反馈编码值并非安培数或安全工作限值</p></section>
+  <section class="status motor-status"><b>测距与电机实时状态</b><div class="status-grid"><div class="data"><small>安全状态</small><b id="safetyState">--</b></div><div class="data"><small>蓝牙串口通信</small><b id="btCommState">未连接</b></div><div class="data"><small>左端距离 (mm)</small><b id="leftDistance">--</b></div><div class="data"><small>右端距离 (mm)</small><b id="rightDistance">--</b></div><div class="data"><small>左端停车判定</small><b id="leftEndpoint">--</b></div><div class="data"><small>右端停车判定</small><b id="rightEndpoint">--</b></div><div class="data"><small>自动方向</small><b id="autoDirection">--</b></div><div class="data"><small>M3508目标转速</small><b id="trackTarget">0 rpm</b></div><div class="data"><small>M3508实际转速</small><b id="trackActual">0 rpm</b></div><div class="data"><small>M3508 ECD</small><b id="trackEcd">0</b></div><div class="data"><small>M3508反馈电流<br>编码范围 -32768～32767</small><b id="trackCurrent">--</b></div><div class="data"><small>GM6020目标转速</small><b id="armorTarget">0 rpm</b></div><div class="data"><small>GM6020实际转速</small><b id="armorActual">0 rpm</b></div><div class="data"><small>GM6020反馈电流<br>编码范围 -32768～32767</small><b id="armorCurrent">--</b></div><div class="data"><small>GM6020 ECD</small><b id="armorEcd">0</b></div></div><p class="speed-note">反馈编码值并非安培数或安全工作限值</p></section>
 </main>
 <script>
   const $ = (s) => document.querySelector(s);
@@ -54,8 +54,8 @@
     '两个电机停止',
     '左右控制平移，上下控制旋转',
     'GM6020按设定转速持续旋转',
-    '双霍尔端点控制：检测到磁铁后停车并反向',
-    '双霍尔控制平移往返，同时GM6020按设定转速旋转'
+    '双测距端点控制：距端点 700mm 起减速，约 200mm 停稳并反向',
+    '双测距控制平移往返，同时GM6020按设定转速旋转'
   ];
   let connected = false, dragging = false, currentMode = 1, pendingRemote = null, remoteTimer = null;
   let lastDeviceFrameAt = 0;
@@ -276,7 +276,7 @@
     const autoMoveActive = s.mode === 3 || s.mode === 4;
     const rangingReady = s.ranging && s.ranging.initialized && s.ranging.leftAlive && s.ranging.rightAlive;
     $('#safetyState').textContent = s.emergencyStop ? '已急停' :
-      (autoMoveActive && !rangingReady ? '霍尔端点未就绪' : '正常');
+      (autoMoveActive && !rangingReady ? '测距未就绪' : '正常');
     if (s.motors) {
       $('#trackTarget').textContent = `${s.motors.trackTargetRpm} rpm`;
       $('#trackActual').textContent = `${s.motors.trackSpeedRpm} rpm`;
@@ -290,10 +290,19 @@
       $('#armorEcd').textContent = s.motors.armorEcd;
     }
     if (s.ranging) {
-      $('#leftDistance').textContent = s.ranging.leftValid ? '检测到磁铁' : '未检测';
-      $('#rightDistance').textContent = s.ranging.rightValid ? '检测到磁铁' : '未检测';
-      $('#leftEndpoint').textContent = s.ranging.leftEndpoint ? '已触发' : '未触发';
-      $('#rightEndpoint').textContent = s.ranging.rightEndpoint ? '已触发' : '未触发';
+      /* 距离/停车判定均为"接近端点"语义:
+         超量程(>700mm)= 轨道中段, 无有效读数, 固件在该区间全速运行;
+         仅当传感器数据整个失效(alive=0 / 未收到)才显示 -- */
+      const distText = (valid, mm, alive) => (!alive ? '--' :
+        (!valid ? '量程外' : `${mm} mm`));
+      $('#leftDistance').textContent = distText(s.ranging.leftValid, s.ranging.leftMm, s.ranging.leftAlive);
+      $('#rightDistance').textContent = distText(s.ranging.rightValid, s.ranging.rightMm, s.ranging.rightAlive);
+      /* 停车判定: 300 = 固件硬限位(TOF_ENDPOINT_ENTER_MM),
+         700 = 开始减速(target_motor.c AUTO_BRAKE_START_MM), 保持一致 */
+      const stopState = (valid, mm, alive) => (!alive ? '--' :
+        (!valid ? '量程外' : (mm <= 300 ? '停车' : (mm < 700 ? '减速' : '正常'))));
+      $('#leftEndpoint').textContent = stopState(s.ranging.leftValid, s.ranging.leftMm, s.ranging.leftAlive);
+      $('#rightEndpoint').textContent = stopState(s.ranging.rightValid, s.ranging.rightMm, s.ranging.rightAlive);
       $('#autoDirection').textContent = s.ranging.autoDirection > 0 ? '向右' : '向左';
     }
     if (s.autoSpeeds) {
@@ -539,7 +548,7 @@
   motorStatusToggle.tabIndex = 0;
   motorStatusToggle.setAttribute('role', 'button');
   motorStatusToggle.setAttribute('aria-expanded', 'false');
-  motorStatusToggle.innerHTML = '<span>霍尔端点与电机实时状态</span><span class="status-toggle-state">展开　▾</span>';
+  motorStatusToggle.innerHTML = '<span>测距与电机实时状态</span><span class="status-toggle-state">展开　▾</span>';
   const toggleMotorStatus = () => {
     const expanded = motorStatusGrid.classList.toggle('expanded');
     motorStatusToggle.setAttribute('aria-expanded', String(expanded));

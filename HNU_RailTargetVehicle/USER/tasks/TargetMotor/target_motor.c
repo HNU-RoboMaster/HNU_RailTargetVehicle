@@ -18,11 +18,24 @@
 #define TRACK_REMOTE_RAMP_RPM_PER_SEC   900.0f
 #define TRACK_AUTO_RAMP_RPM_PER_SEC     1500.0f
 #define TRACK_BRAKE_STOP_RPM             30.0f
+/* 自动平移提前减速停车: 距目标端 ≤BRAKE_START 起按距离线性降速, 到 STOP 附近停稳 */
+#define AUTO_BRAKE_START_MM             1000    /* 开始减速的距离 (mm) */
+#define AUTO_BRAKE_STOP_MM              300     /* 减速曲线归零距离 (mm) */
+#define AUTO_ARRIVE_MM                  310     /* 到位判定距离 (mm), 触发换向 */
+#define AUTO_ARRIVE_SPEED_RPM           30.0f   /* 减速区内实测转速低于该值视为已停稳:
+                                                   低目标+摩擦可能停在 300 之前, 同样触发换向 */
+#define AUTO_ARRIVE_SPEED_ZONE_MM       500     /* 只有进入该距离后,"已停稳"才视为到位;
+                                                   避免刚进减速区/刚从静止起步就误判换向 */
+#define AUTO_RANGING_VALID_TIMEOUT_MS   300U    /* 行进侧连续这么久没有有效距离 →
+                                                   禁止自动平移并立即停车(防止盲开压墙) */
 #define ARMOR_COMMAND_DEADZONE          150
 #define ARMOR_RAMP_RPM_PER_SEC          200.0f
 
-/* If the physical direction is opposite, change this value to 0. */
-#define TRACK_POSITIVE_DIRECTION_IS_RIGHT 1
+/* 正方向(电机正转)对应的物理行进方向: 1 = 向右, 0 = 向左。
+   本车 2026-10-13 实车实测为"正方向 = 向左"(TOF 重建后电机/传感器端别与霍尔时代相反),
+   症状: 摇杆往右被"左端点"误拦、摇杆往左能开进已触发的左端点、自动模式错侧刹车。
+   端点判定/刹车侧选择/阻断方向均随本宏翻转。 */
+#define TRACK_POSITIVE_DIRECTION_IS_RIGHT 0
 #define AUTO_MOVE_INITIAL_DIRECTION       (-1)
 
 static motor_config_t track_motor_config =
@@ -107,6 +120,7 @@ static uint32_t endpoint_stop_tick;
 static uint8_t endpoint_stop_active;
 static uint8_t last_mode;
 static int8_t auto_move_direction;
+static uint32_t approach_valid_tick;   /* 行进侧最近一次拿到有效距离的时刻 */
 
 static publisher_t *pub_motor;
 static subscriber_t *sub_bt;
@@ -212,6 +226,32 @@ static uint8_t negative_endpoint_active(void)
 #endif
 }
 
+/**
+ * @brief 行进方向一侧的测距距离(提前减速/到位判定用)
+ * @param direction 当前自动行进方向
+ * @param mm 输出: 距该端挡板的距离
+ * @return 1 = 距离有效; 0 = 无效(超量程/信号弱)
+ * @note   无效时跳过减速判定: 轨道中段超量程是常态(此时本就该全速);
+ *         若传感器在减速区内失效, alive 超时链在 300ms 内兜底急停
+ */
+static uint8_t approach_distance_mm(int8_t direction, uint16_t *mm)
+{
+    uint16_t d;
+    uint8_t valid;
+
+#if TRACK_POSITIVE_DIRECTION_IS_RIGHT
+    if (direction > 0) { d = s_rng.right_mm; valid = s_rng.right_valid; }
+    else               { d = s_rng.left_mm;  valid = s_rng.left_valid; }
+#else
+    if (direction > 0) { d = s_rng.left_mm;  valid = s_rng.left_valid; }
+    else               { d = s_rng.right_mm; valid = s_rng.right_valid; }
+#endif
+
+    if (!valid) return 0U;
+    *mm = d;
+    return 1U;
+}
+
 static void stop_track_immediately(void)
 {
     track_ramped_target_rpm = 0.0f;
@@ -228,6 +268,8 @@ static void handle_mode_change(uint8_t mode, uint32_t now)
     mode_transition_tick = now;
     endpoint_stop_active = 0U;
     auto_move_direction = AUTO_MOVE_INITIAL_DIRECTION;
+    /* 先按"已超时"处理: 必须收到行进侧有效距离后才允许自动平移 */
+    approach_valid_tick = now - (AUTO_RANGING_VALID_TIMEOUT_MS + 1U);
     track_ramped_target_rpm = 0.0f;
     armor_ramped_target_rpm = 0.0f;
     armor_hold_active = 0U;
@@ -256,6 +298,7 @@ void TargetMotor_Init(void)
     endpoint_stop_active = 0U;
     last_mode = BT_MODE_STOP;
     auto_move_direction = AUTO_MOVE_INITIAL_DIRECTION;
+    approach_valid_tick = last_process_tick - (AUTO_RANGING_VALID_TIMEOUT_MS + 1U);
     armor_hold_target_angle = 0.0f;
     armor_hold_active = 0U;
     s_motor_state.auto_move_direction = auto_move_direction;
@@ -296,18 +339,45 @@ static void target_motor_process(void)
         endpoint_stop_active = 0U;
     }
 
+    /* 行进侧测距有效性: 有效帧刷新时间戳; 连续超时没有有效距离 →
+       禁止自动平移并立即停车(防止置信度长期过低时"盲开"压墙) */
+    uint16_t approach_mm = 0U;
+    uint8_t have_distance = 0U;
+    if (automatic_move_mode)
+    {
+        have_distance = approach_distance_mm(auto_move_direction, &approach_mm);
+        if (have_distance)
+            approach_valid_tick = now;
+    }
+    const uint8_t approach_valid =
+        (uint8_t)((now - approach_valid_tick) <= AUTO_RANGING_VALID_TIMEOUT_MS);
+
     const uint8_t ranging_ready = Ranging_AutomaticReady(&s_rng, now);
     if (common_safe && automatic_move_mode && ranging_ready &&
         s_motor_state.track_online && (!endpoint_stop_active))
     {
+        const int16_t actual_speed = s_motor_state.track_speed_rpm;
+        const uint8_t speed_stopped =
+            (uint8_t)(((actual_speed <= (int16_t)AUTO_ARRIVE_SPEED_RPM) &&
+                       (actual_speed >= -(int16_t)AUTO_ARRIVE_SPEED_RPM)) ? 1U : 0U);
         const uint8_t reached_endpoint =
             (uint8_t)(((auto_move_direction > 0) && positive_endpoint_active()) ||
-                      ((auto_move_direction < 0) && negative_endpoint_active()));
+                      ((auto_move_direction < 0) && negative_endpoint_active()) ||
+                      /* 提前减速到位: 距离降到归零附近, 视为到达端点换向
+                         (端点硬限位保留为降速失败/超程时的兜底) */
+                      (have_distance && (approach_mm <= AUTO_ARRIVE_MM)) ||
+                      /* 到位点附近实际已停稳(低目标+摩擦可能停在 300 之前)也视为到位:
+                         否则速度曲线渐近归零会卡在半路, 永远等不到换向 */
+                      (have_distance &&
+                       (approach_mm <= AUTO_ARRIVE_SPEED_ZONE_MM) &&
+                       speed_stopped));
         if (reached_endpoint)
         {
             auto_move_direction = (int8_t)-auto_move_direction;
             endpoint_stop_active = 1U;
             endpoint_stop_tick = now;
+            /* 新方向也需要先拿到有效距离才允许继续走 */
+            approach_valid_tick = now - (AUTO_RANGING_VALID_TIMEOUT_MS + 1U);
             stop_track_immediately();
         }
     }
@@ -316,19 +386,37 @@ static void target_motor_process(void)
     const uint8_t both_endpoints =
         (uint8_t)(s_rng.left_endpoint && s_rng.right_endpoint);
     const uint8_t automatic_move_allowed =
-        (uint8_t)(automatic_move_mode && ranging_ready &&
+        (uint8_t)(automatic_move_mode && ranging_ready && approach_valid &&
                   (!endpoint_stop_active) && (!both_endpoints));
     const uint8_t safe_to_translate =
         (uint8_t)(common_safe && s_motor_state.track_online &&
                   ((mode == BT_MODE_REMOTE) || automatic_move_allowed));
 
     float track_requested_rpm = 0.0f;
+    uint8_t in_brake_zone = 0U;
     if (safe_to_translate)
     {
         if (automatic_move_allowed)
         {
             track_requested_rpm = (float)auto_move_direction *
                                   (float)s_bt_cmd.auto_track_rpm;
+
+            /* 提前减速: 距目标端 <BRAKE_START 起按距离线性降速, ≤STOP 归零 */
+            if (have_distance && (approach_mm < AUTO_BRAKE_START_MM))
+            {
+                in_brake_zone = 1U;
+                if (approach_mm <= AUTO_BRAKE_STOP_MM)
+                {
+                    track_requested_rpm = 0.0f;
+                }
+                else
+                {
+                    const float factor =
+                        (float)(approach_mm - AUTO_BRAKE_STOP_MM) /
+                        (float)(AUTO_BRAKE_START_MM - AUTO_BRAKE_STOP_MM);
+                    track_requested_rpm *= factor;
+                }
+            }
         }
         else if ((s_bt_cmd.move_command > TRACK_COMMAND_DEADZONE) ||
                  (s_bt_cmd.move_command < -TRACK_COMMAND_DEADZONE))
@@ -352,7 +440,8 @@ static void target_motor_process(void)
         (uint8_t)(((track_ramped_target_rpm > 0.0f) && positive_endpoint_active()) ||
                   ((track_ramped_target_rpm < 0.0f) && negative_endpoint_active()));
     if (requested_endpoint_blocked || moving_into_endpoint ||
-        (automatic_move_mode && (!ranging_ready || both_endpoints || endpoint_stop_active)))
+        (automatic_move_mode && (!ranging_ready || !approach_valid ||
+                                 both_endpoints || endpoint_stop_active)))
     {
         track_requested_rpm = 0.0f;
         stop_track_immediately();
@@ -370,12 +459,21 @@ static void target_motor_process(void)
     {
         track_ramp_goal = 0.0f;
     }
-    const float track_ramp_rate = automatic_move_mode ?
-                                  TRACK_AUTO_RAMP_RPM_PER_SEC :
-                                  TRACK_REMOTE_RAMP_RPM_PER_SEC;
-    track_ramped_target_rpm = ramp_towards(
-        track_ramped_target_rpm, track_ramp_goal,
-        track_ramp_rate * ((float)elapsed_ms / 1000.0f));
+    if (in_brake_zone)
+    {
+        /* 减速区: 距离曲线本身连续, 直接作为目标交给速度环
+           (1500rpm/s 的斜坡跟不上 500mm 内的减速需求) */
+        track_ramped_target_rpm = track_requested_rpm;
+    }
+    else
+    {
+        const float track_ramp_rate = automatic_move_mode ?
+                                      TRACK_AUTO_RAMP_RPM_PER_SEC :
+                                      TRACK_REMOTE_RAMP_RPM_PER_SEC;
+        track_ramped_target_rpm = ramp_towards(
+            track_ramped_target_rpm, track_ramp_goal,
+            track_ramp_rate * ((float)elapsed_ms / 1000.0f));
+    }
     s_motor_state.track_braking =
         (uint8_t)((mode == BT_MODE_REMOTE) &&
                   (track_requested_rpm == 0.0f) &&
