@@ -28,6 +28,8 @@
                                                    避免刚进减速区/刚从静止起步就误判换向 */
 #define AUTO_RANGING_VALID_TIMEOUT_MS   300U    /* 行进侧连续这么久没有有效距离 →
                                                    禁止自动平移并立即停车(防止盲开压墙) */
+#define AUTO_STALL_ARM_DELAY_MS         800U    /* 换向/启动后给车加速起来的宽限时间;
+                                                   超过后仍停稳才按"卡住"触发换向 */
 #define ARMOR_COMMAND_DEADZONE          150
 #define ARMOR_RAMP_RPM_PER_SEC          200.0f
 
@@ -68,14 +70,16 @@ static pid_config_t track_pid_config =
 
 static pid_config_t armor_pid_config =
 {
-    .Kp = 50.0f,
-    .Ki = 0.0f,
+    .Kp = 100.0f,
+    .Ki = 0.1f,
     .Kd = 0.0f,
     .dt = 1.0f,
-    .MaxOut = 6000.0f,
-    .DeadBand = 0.5f,
-    .IntegralLimit = 0.0f,
-    .Improve = PID_IMPROVE_NONE,
+    .MaxOut = 30000.0f,
+    /* 负死区: PID 库在 |Err|<=DeadBand 时会把 Output 直接清零(不看积分),
+       速度过零点时会突然断输出引起振荡; 负值使 |Err|>DeadBand 恒成立以旁路该分支 */
+    .DeadBand = -1.0f,
+    .IntegralLimit = 30000.0f,
+    .Improve = PID_Integral_Limit,
 };
 
 /* Encoder position outer loop. Its output is the reference for armor_pid. */
@@ -121,6 +125,8 @@ static uint8_t endpoint_stop_active;
 static uint8_t last_mode;
 static int8_t auto_move_direction;
 static uint32_t approach_valid_tick;   /* 行进侧最近一次拿到有效距离的时刻 */
+static uint8_t auto_stall_armed;        /* 换向后已确认车动起来(速度超过阈值) */
+static uint32_t auto_reversal_tick;     /* 最近一次换向/进入自动平移的时刻 */
 
 static publisher_t *pub_motor;
 static subscriber_t *sub_bt;
@@ -270,6 +276,8 @@ static void handle_mode_change(uint8_t mode, uint32_t now)
     auto_move_direction = AUTO_MOVE_INITIAL_DIRECTION;
     /* 先按"已超时"处理: 必须收到行进侧有效距离后才允许自动平移 */
     approach_valid_tick = now - (AUTO_RANGING_VALID_TIMEOUT_MS + 1U);
+    auto_stall_armed = 0U;
+    auto_reversal_tick = now;
     track_ramped_target_rpm = 0.0f;
     armor_ramped_target_rpm = 0.0f;
     armor_hold_active = 0U;
@@ -299,6 +307,8 @@ void TargetMotor_Init(void)
     last_mode = BT_MODE_STOP;
     auto_move_direction = AUTO_MOVE_INITIAL_DIRECTION;
     approach_valid_tick = last_process_tick - (AUTO_RANGING_VALID_TIMEOUT_MS + 1U);
+    auto_stall_armed = 0U;
+    auto_reversal_tick = last_process_tick;
     armor_hold_target_angle = 0.0f;
     armor_hold_active = 0U;
     s_motor_state.auto_move_direction = auto_move_direction;
@@ -352,11 +362,27 @@ static void target_motor_process(void)
     const uint8_t approach_valid =
         (uint8_t)((now - approach_valid_tick) <= AUTO_RANGING_VALID_TIMEOUT_MS);
 
+    /* "停稳才算到位"的判定必须先确认车真的动起来过:
+       换向后/刚启动时速度为 0, 加速需要时间; 若此时距离又落在到位区,
+       不设这个门控就会立刻再次判定到位 → 反复换向卡死。
+       宽限期内速度超过阈值即武装; 超过宽限期仍未动起来则视为真卡住, 允许换向 */
+    const int16_t actual_speed = s_motor_state.track_speed_rpm;
+    if (automatic_move_mode && (!endpoint_stop_active) &&
+        (((auto_move_direction > 0) &&
+          (actual_speed > (int16_t)AUTO_ARRIVE_SPEED_RPM)) ||
+         ((auto_move_direction < 0) &&
+          (actual_speed < -(int16_t)AUTO_ARRIVE_SPEED_RPM))))
+    {
+        auto_stall_armed = 1U;
+    }
+    const uint8_t stall_check_enabled =
+        (uint8_t)((auto_stall_armed != 0U) ||
+                  ((now - auto_reversal_tick) >= AUTO_STALL_ARM_DELAY_MS));
+
     const uint8_t ranging_ready = Ranging_AutomaticReady(&s_rng, now);
     if (common_safe && automatic_move_mode && ranging_ready &&
         s_motor_state.track_online && (!endpoint_stop_active))
     {
-        const int16_t actual_speed = s_motor_state.track_speed_rpm;
         const uint8_t speed_stopped =
             (uint8_t)(((actual_speed <= (int16_t)AUTO_ARRIVE_SPEED_RPM) &&
                        (actual_speed >= -(int16_t)AUTO_ARRIVE_SPEED_RPM)) ? 1U : 0U);
@@ -367,15 +393,19 @@ static void target_motor_process(void)
                          (端点硬限位保留为降速失败/超程时的兜底) */
                       (have_distance && (approach_mm <= AUTO_ARRIVE_MM)) ||
                       /* 到位点附近实际已停稳(低目标+摩擦可能停在 300 之前)也视为到位:
-                         否则速度曲线渐近归零会卡在半路, 永远等不到换向 */
+                         否则速度曲线渐近归零会卡在半路, 永远等不到换向;
+                         必须先动起来过(stall_check_enabled), 避免加速慢触发反复换向 */
                       (have_distance &&
                        (approach_mm <= AUTO_ARRIVE_SPEED_ZONE_MM) &&
+                       stall_check_enabled &&
                        speed_stopped));
         if (reached_endpoint)
         {
             auto_move_direction = (int8_t)-auto_move_direction;
             endpoint_stop_active = 1U;
             endpoint_stop_tick = now;
+            auto_stall_armed = 0U;
+            auto_reversal_tick = now;
             /* 新方向也需要先拿到有效距离才允许继续走 */
             approach_valid_tick = now - (AUTO_RANGING_VALID_TIMEOUT_MS + 1U);
             stop_track_immediately();
